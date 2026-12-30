@@ -1,41 +1,200 @@
-# 启航 · 开机自启管家（v1.0.0）
+# 启航 · 开机自启管家
 
-面向 Windows 10 / 11 x64 的可视化开机自启管理工具：展示登录启动项、计划任务（登录/开机触发）、系统服务、启动文件夹四类自启项，逐项给出「它是什么 / 对开机的影响 / 使用建议」，并提供受保护的开关、操作记录、撤销与全局反向恢复。
+![启航 · 开机自启管家](docs/images/banner.png)
 
-**技术选型**：C#（.NET Framework 4.8，WinForms 宿主，`csc.exe` 编译为单 exe）+ WebView2 承载 HTML/CSS/JS 界面。系统读写全部在 C# 后端（Win32 注册表 / `schtasks` / WMI / 服务控制管理器 / 计划任务 COM）完成；前端只通过 `window.chrome.webview.postMessage` 通信，无网络请求、无外部服务。
+**看得懂、可撤销的 Windows 开机自启管理工具**
 
-## 目录
+[English](README.en.md) · C# · WinForms · WebView2 · .NET Framework 4.8 · MIT
 
-| 路径 | 用途 |
+> 启航把散落在注册表、计划任务、系统服务和启动文件夹里的自启项汇总到一个界面，逐项解释「它是什么、对开机有什么影响、建议怎么处理」，并让每一次关闭都可以撤销或反向恢复。
+
+## 界面预览
+
+![启航主界面示意](docs/images/overview.png)
+
+> 上图与下方流程图均为**界面示意图 · 演示数据 / UI mockup**，用于展示布局与信息结构；实际界面中的数据来自运行它的那台电脑。
+
+![启航工作流程示意](docs/images/workflow.png)
+
+## 为什么做这个工具
+
+Windows 的开机自启来源分散：有的藏在 `HKCU`/`HKLM` 的 `Run` 键，有的是登录触发的计划任务，有的是自动启动的系统服务，还有的在启动文件夹里。对普通用户来说，只看到「开机变慢了」，却很难判断某一个条目能不能关、关掉会有什么后果。
+
+启航的设计目标是：
+
+- **看得懂** —— 每一条都说明用途、启动影响与风险建议，而不是只列一个名字；
+- **可撤销** —— 开关会回读状态并写入操作记录，误操作可以撤销，也支持一键反向恢复；
+- **有边界** —— 对系统保护项只读，对高影响项要求二次确认，不静默改动关键系统配置；
+- **本地化** —— 界面与系统读写全部在本机完成，不发送遥测，不依赖任何在线服务。
+
+## 功能特性
+
+### 1. 四类开机自启，集中管理
+
+| 分类 | 说明 |
 |---|---|
-| `src\` | C# 后端：`Program.cs` 入口、`MainForm.cs` 宿主与消息桥、`Scanner.cs` 四类扫描与知识库/风险、`AppApi.cs` 开关/撤销/恢复接口、`StateStore.cs` 状态与审计、`Catalog.cs` 常识解释、`Native.cs`、`TaskUtil.cs` 等。 |
-| `ui\` | 前端：`index.html`、`styles.css`、`app.js`（总览/列表/详情抽屉/确认框/撤销/操作记录/深色模式）。 |
-| `assets\` | 图标源文件与应用图标。 |
-| `pack\` | 发布包装素材：`install.ps1`、`uninstall.ps1`、中英文批处理入口、`guide.template.html`、以及生成的 `使用说明.html`。 |
-| `build.ps1` | 构建 `dist\`（`csc.exe` 编译 `src\*.cs`，复制 WebView2 DLL、图标与界面）。 |
-| `build-guide.py` | 将 `guide.template.html` 中的界面截图内嵌为 self-contained HTML；参数：`build-guide.py <输出.html> <截图目录>`。 |
+| **登录启动项** | 登录后由注册表 `Run` 键等位置拉起的程序 |
+| **计划任务** | 由任务计划程序在登录或开机时触发的任务 |
+| **系统服务** | 启动类型为自动的系统服务 |
+| **启动文件夹** | 当前用户与公共启动文件夹中的快捷方式与程序 |
 
-> `dist\`、`release\`、`vendor\`（WebView2 SDK，>50 MB）与 `test\`（验证证据和截图）为本机构建/验证产物，不随仓库提交。
+### 2. 每一项都说清楚
 
-## 重新构建 / 打包
+内置知识库会为每个条目给出三段信息：
 
-要求：Windows 10/11 x64；.NET Framework 4.8 自带 `csc.exe`；Microsoft.Web.WebView2 NuGet 包解压到 `vendor\webview2\pkg\`（需包含 `lib\net462\Microsoft.Web.WebView2.Core.dll`、`lib\net462\Microsoft.Web.WebView2.WinForms.dll`、`runtimes\win-x64\native\WebView2Loader.dll`）。
+- **它是什么**：程序名称、发布者或服务说明、所在路径与来源；
+- **对开机的影响**：它是否常驻、是否拖慢登录、是否与硬件或驱动相关；
+- **使用建议**：推荐关闭、可以关闭、谨慎处理或系统保护（只读）。
+
+未知或无法识别的条目会明确标注，而不会用猜测性的说明误导用户。
+
+### 3. 安全可控的开关
+
+- **系统保护只读**：核心组件、驱动、OEM 组件、关键服务等会被标记为受保护项，开关灰显，避免误关导致系统不可用。
+- **高影响二次确认**：关闭可能影响网络、输入、声音、安全或启动关键链路的条目时，会先说明影响，默认选项为「先不关闭」。
+- **状态回读**：执行开关后会重新读取实际状态，而不是只相信一次命令的返回值。
+- **操作记录**：每次变更都记录时间、对象、动作与结果，可在界面中查看。
+- **撤销与反向恢复**：底部提供本次/最近操作的撤销入口，也支持把本工具关闭过的项统一恢复到接管前的状态。
+- **服务处理可还原**：关闭服务时会把启动类型改为「手动」，撤销或恢复时还原原启动类型与延迟启动标记。
+- **卸载前提醒**：如果仍有被本工具关闭的项，建议先在界面中恢复，再执行卸载。
+
+关闭自启不等于卸载软件：它只阻止下次开机/登录自动运行，程序本身仍然保留；需要彻底移除时请使用卸载入口。
+
+### 4. 现代化本地界面
+
+- 界面使用 WebView2 承载 HTML/CSS/JS，提供总览、分类列表、详情抽屉、确认框、操作记录与深色模式。
+- 所有系统读写由 C# 后端完成，前端只负责展示与交互。
+- 前后端通过 `window.chrome.webview.postMessage` 通信；程序不发起网络请求、不接入外部服务，也不会把本机自启清单上传到任何地方。
+- 程序以管理员权限运行（`requireAdministrator`），以便读取系统服务并修改系统级条目；首次打开会出现 UAC 提示。
+
+## 工作原理与架构
+
+```text
+┌──────────────────────────────┐
+│ WebView2（HTML / CSS / JS）  │  总览 · 列表 · 详情 · 确认 · 撤销 · 记录
+└──────────────┬───────────────┘
+               │ window.chrome.webview.postMessage
+┌──────────────▼───────────────┐
+│ C# WinForms 宿主（.NET 4.8） │  MainForm / AppApi / Catalog
+│                              │  Scanner / StateStore / TaskUtil
+└──────────────┬───────────────┘
+               │ Win32 / COM / WMI / schtasks / SCM
+┌──────────────▼───────────────┐
+│ 注册表 · 计划任务 · 系统服务 │
+│ 启动文件夹                   │
+└──────────────────────────────┘
+```
+
+- **扫描**：后端读取四类自启来源，读取失败或权限不足的条目会单独标记，不会导致整个扫描失败。
+- **解释**：`Catalog` 与扫描器中的规则根据名称、路径、发布者、服务类型等信息匹配知识库。
+- **执行与回滚**：`AppApi` 负责开关，`StateStore` 将用户改动、原始状态与审计记录保存到本地数据目录，供撤销与恢复使用。
+
+## 系统要求
+
+- Windows 10 / Windows 11，x64。
+- .NET Framework 4.8（Windows 10 1903+ / Windows 11 自带）。
+- Microsoft Edge WebView2 Runtime。安装脚本会检查运行库，缺少时给出提示并可按提示下载安装。
+- 管理员权限（用于读取/修改系统服务与受保护范围之外的计划任务）。
+
+## 安装与卸载
+
+### 从发布包安装
+
+1. 下载并解压发布包（若仓库提供 GitHub Releases 附件）。
+2. 双击 `安装启航.cmd`，或运行 `pack\install.ps1`。
+3. 安装脚本会请求管理员权限、校验包内文件完整性，并把程序安装到当前用户的程序目录：
+
+   ```text
+   %LOCALAPPDATA%\Programs\QihangStartup
+   ```
+
+4. 安装完成后会创建桌面快捷方式「启航 · 开机自启管家」和开始菜单入口「启航开机自启管家」。
+
+> 仓库本身只包含源码、界面与打包素材，不包含 `dist\` 编译产物、WebView2 SDK 与发布 zip。
+
+### 数据与卸载
+
+- 运行数据保存在 `%LOCALAPPDATA%\QihangStartup`，包括 `state.json`（被接管的原始状态）、`audit.json`（操作记录）、日志和 WebView2 缓存。
+- 运行 `卸载启航.cmd`（或 `pack\uninstall.ps1`）可移除程序与快捷方式。**卸载默认保留上述数据目录**；如要彻底清理，请在卸载后手动删除它。
+- 卸载前如果仍有被关闭的自启项，建议先在界面中使用「恢复」把它们还原，否则这些项可能保持被关闭状态。
+
+## 使用指南
+
+1. **总览**：打开后先看总览页，了解四类自启的数量、被标记的高影响项和最近操作。
+2. **按类别查看**：切换到「登录启动项 / 计划任务 / 系统服务 / 启动文件夹」标签，列表会显示名称、影响评级与当前状态。
+3. **打开详情**：点击条目查看完整路径、发布者/服务说明、为什么被列在这里，以及「它是什么 / 对开机的影响 / 建议」。
+4. **切换开关**：普通条目可直接切换；高影响项会先弹出确认，系统保护项保持只读。
+5. **检查结果**：每次操作后界面会回读状态，结果会写入操作记录。
+6. **撤销或恢复**：使用底部的撤销入口撤回最近的操作，或在需要时执行全局反向恢复，将本工具接管过的项还原。
+7. **调深色模式**：界面右上角可切换主题，设置保存在本地。
+
+## 从源码构建
+
+### 依赖
+
+- Windows 10/11 x64；
+- .NET Framework 4.8 自带的 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`；
+- Microsoft.Web.WebView2 NuGet 包解压到 `vendor\webview2\pkg\`，至少需要以下三个文件/目录：
+
+```text
+vendor\webview2\pkg\lib\net462\Microsoft.Web.WebView2.Core.dll
+vendor\webview2\pkg\lib\net462\Microsoft.Web.WebView2.WinForms.dll
+vendor\webview2\pkg\runtimes\win-x64\native\WebView2Loader.dll
+```
+
+### 构建
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-生成 `dist\QihangStartup.exe` 及依赖 DLL、`dist\ui\`。随后把 `dist\*`、`pack\install.ps1`、`pack\uninstall.ps1`、中英文 cmd 入口和 `pack\使用说明.html` 复制到发布目录，生成 `SHA256SUMS.txt` 并压缩为 zip 即可（打包产物见 GitHub Releases，若有）。
+`build.ps1` 会调用 `csc.exe` 编译 `src\*.cs`（x64、winexe、优化），生成 `dist\QihangStartup.exe`，并复制 WebView2 DLL、应用图标、`ui\*` 与界面说明文件。`vendor\`、`dist\`、`release\` 与 `test\` 均为本地构建/验证产物，不随仓库提交。
 
-如需从干净截图重新生成指南：`python build-guide.py <输出.html> <截图目录>`（干净截图不随仓库提交；`pack\使用说明.html` 已内嵌截图）。
+### 打包发布
+
+1. 把 `dist\*`、`pack\install.ps1`、`pack\uninstall.ps1`、中英文批处理入口与 `pack\使用说明.html` 复制到同一个发布目录；
+2. 生成 `SHA256SUMS.txt` 并压缩为 zip；
+3. 若要重新生成使用说明，可以运行：
+
+   ```powershell
+   python build-guide.py <输出.html> <截图目录>
+   ```
+
+   该脚本会把 `pack\guide.template.html` 里的截图占位替换为内嵌图片，生成自包含的 HTML 说明。
+
+## 仓库结构
+
+```text
+├─ src\                   C# 后端
+│  ├─ Program.cs          入口
+│  ├─ MainForm.cs         WinForms 宿主与 WebView2 消息桥
+│  ├─ Scanner.cs          四类自启扫描、风险与知识库匹配
+│  ├─ Catalog.cs          条目解释与建议
+│  ├─ AppApi.cs           开关、撤销、恢复接口
+│  ├─ StateStore.cs       本地状态与操作记录
+│  ├─ TaskUtil.cs         计划任务与服务的读取/修改辅助
+│  ├─ Native.cs           Win32 与 P/Invoke 封装
+│  └─ 其它模型/工具文件
+├─ ui\                    WebView2 前端（index.html / styles.css / app.js）
+├─ assets\                应用图标
+├─ pack\                  安装、卸载、使用说明模板与批处理入口
+├─ docs\images\           README 示意图
+├─ build.ps1              构建脚本
+├─ build-guide.py         生成自包含使用说明 HTML
+├─ LICENSE                MIT License
+└─ README.md / README.en.md
+```
 
 ## 注意事项
 
-- 程序清单要求管理员（`requireAdministrator`），读取服务和修改系统级项都需要权限；首次启动会出现 UAC 提示。
-- 关闭自启 ≠ 卸载：只停止下次开机/登录自动运行，程序本体保留；服务关闭 = 启动类型设为手动，撤销或恢复时还原原启动类型与延迟标记。
-- 系统保护项（核心/驱动/OEM/关键服务）只读、开关灰显；高影响项关闭需二次确认，默认「先不关闭」。
-- 卸载默认保留数据目录（`state.json`/`audit.json`/日志/WebView2 缓存）；若仍有「本工具已关闭」的项，先恢复再卸载。
+- 启航管理的是**真实的系统启动配置**。关闭自启项会影响对应软件或服务的下次启动行为，请先阅读详情中的影响说明再操作。
+- 系统保护项与高影响项的判定基于名称、路径、服务类型与发布者等启发式规则，不能覆盖所有环境；遇到不熟悉的条目时建议保持现状或先了解它的用途。
+- 计划任务的触发条件不同，停用某个任务只影响被识别为「登录/开机触发」的条目，不会改动其它业务定时任务。
+- 部分服务与系统级条目需要管理员权限；若界面中某项显示为只读，可能是因为它属于保护范围，或当前权限不足。
+- 本工具不提供在线同步、自动更新与云备份；数据都保存在本机，请自行备份 `state.json` 与 `audit.json`（如果需要保留记录）。
 
 ## 许可
 
-本项目采用 MIT License，Copyright (c) 2026 linnahan，详见 `LICENSE`。
+本项目采用 [MIT License](LICENSE)，Copyright (c) 2026 linnahan。
+
+第三方运行库（WebView2 等）受各自许可约束，发布时请随包附带相应的许可声明。
