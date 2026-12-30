@@ -35,3 +35,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 - 关闭自启 ≠ 卸载：只停止下次开机/登录自动运行，程序本体保留；服务关闭 = 启动类型设为手动，撤销或恢复时还原原启动类型与延迟标记。
 - 系统保护项（核心/驱动/OEM/关键服务）只读、开关灰显；高影响项关闭需二次确认，默认「先不关闭」。
 - 卸载默认保留数据目录（`state.json`/`audit.json`/日志/WebView2 缓存）；若仍有「本工具已关闭」的项，先恢复再卸载。
+
+## 许可
+
+本项目采用 MIT License，Copyright (c) 2026 linnahan，详见 `LICENSE`。
