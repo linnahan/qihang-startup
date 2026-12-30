@@ -1,0 +1,16 @@
+# Build outputs
+/dist/
+/release/
+/build.rsp
+
+# Third-party WebView2 SDK (not committed)
+/vendor/
+
+# Verification evidence and screenshots
+/test/
+/probes/
+
+# Python / tooling caches
+__pycache__/
+*.pyc
+*.log
